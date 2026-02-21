@@ -1,0 +1,5 @@
+# BeeGFS connection auth files (secrets - fetched from mgmtd to controller)
+.beegfs_connauthfile_*
+
+# Ansible retry files
+*.retry

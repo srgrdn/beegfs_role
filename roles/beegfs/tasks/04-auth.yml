@@ -1,0 +1,63 @@
+---
+# Generate connauthfile on primary mgmtd node and distribute to all BeeGFS nodes
+- name: Ensure /etc/beegfs exists on all nodes
+  ansible.builtin.file:
+    path: /etc/beegfs
+    state: directory
+    mode: "0755"
+
+- name: Generate BeeGFS conn auth file on primary mgmtd node (idempotent)
+  ansible.builtin.shell: |
+    dd if=/dev/urandom of={{ beegfs_auth_file }} bs=128 count=1
+    chown root:root {{ beegfs_auth_file }}
+    chmod 400 {{ beegfs_auth_file }}
+  args:
+    creates: "{{ beegfs_auth_file }}"
+  run_once: true
+  delegate_to: "{{ groups['mgmtd'][0] }}"
+  when: groups['mgmtd'] is defined and groups['mgmtd'] | length > 0
+
+- name: Fetch connauthfile from primary mgmtd to controller
+  ansible.builtin.fetch:
+    src: "{{ beegfs_auth_file }}"
+    dest: "{{ playbook_dir }}/.beegfs_connauthfile_{{ groups['mgmtd'][0] }}"
+    flat: true
+  run_once: true
+  delegate_to: "{{ groups['mgmtd'][0] }}"
+  register: beegfs_auth_fetched
+  when: groups['mgmtd'] is defined and groups['mgmtd'] | length > 0
+
+- name: Restrict permissions on fetched connauthfile on controller
+  ansible.builtin.file:
+    path: "{{ playbook_dir }}/.beegfs_connauthfile_{{ groups['mgmtd'][0] }}"
+    mode: "0600"
+  run_once: true
+  delegate_to: localhost
+  when:
+    - groups['mgmtd'] is defined and groups['mgmtd'] | length > 0
+    - beegfs_auth_fetched is defined and beegfs_auth_fetched is success
+
+- name: Copy connauthfile from controller to non-mgmtd nodes
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/.beegfs_connauthfile_{{ groups['mgmtd'][0] }}"
+    dest: "{{ beegfs_auth_file }}"
+    owner: root
+    group: root
+    mode: "0400"
+    remote_src: false
+  when:
+    - groups['mgmtd'] is defined and groups['mgmtd'] | length > 0
+    - inventory_hostname != groups['mgmtd'][0]
+    - beegfs_role_mgmtd | default(false) | bool or beegfs_role_meta | default(false) | bool or beegfs_role_storage | default(false) | bool or beegfs_role_client | default(false) | bool
+    - beegfs_auth_fetched is defined and beegfs_auth_fetched is success
+
+- name: Set connauthfile permissions on non-mgmtd nodes
+  ansible.builtin.file:
+    path: "{{ beegfs_auth_file }}"
+    owner: root
+    group: root
+    mode: "0400"
+  when:
+    - groups['mgmtd'] is defined and groups['mgmtd'] | length > 0
+    - inventory_hostname != groups['mgmtd'][0]
+    - beegfs_role_mgmtd | default(false) | bool or beegfs_role_meta | default(false) | bool or beegfs_role_storage | default(false) | bool or beegfs_role_client | default(false) | bool

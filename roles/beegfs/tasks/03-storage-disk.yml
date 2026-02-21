@@ -1,0 +1,120 @@
+---
+# Format beegfs_storage_disk as XFS, mount at /data, create beegfs_*_dir under it
+- name: Check if storage disk exists
+  ansible.builtin.stat:
+    path: "{{ beegfs_storage_disk }}"
+  register: beegfs_disk_stat
+  when: beegfs_role_mgmtd | default(false) | bool or beegfs_role_meta | default(false) | bool or beegfs_role_storage | default(false) | bool
+
+- name: Check if first partition already exists (disk already in use)
+  ansible.builtin.stat:
+    path: "{{ beegfs_storage_disk }}1"
+  register: beegfs_partition_stat
+  when: beegfs_disk_stat is not failed and beegfs_disk_stat.stat.exists | default(false)
+
+- name: Check if disk already has partitions (parted)
+  ansible.builtin.command:
+    cmd: parted -s "{{ beegfs_storage_disk }}" print 2>/dev/null
+  register: beegfs_parted_print
+  changed_when: false
+  failed_when: false
+  when: beegfs_disk_stat is not failed and beegfs_disk_stat.stat.exists | default(false)
+
+- name: Set fact - disk has partitions or in use (skip partition create)
+  ansible.builtin.set_fact:
+    beegfs_disk_has_partitions: "{{ beegfs_parted_print.rc != 0 or (beegfs_parted_print.stdout is defined and beegfs_parted_print.stdout is search('^\\\\s*[0-9]+\\\\s')) }}"
+  when:
+    - beegfs_disk_stat is not failed
+    - beegfs_disk_stat.stat.exists | default(false)
+    - beegfs_parted_print is defined
+
+- name: Create partition table on BeeGFS storage disk (only when no partition exists)
+  ansible.builtin.parted:
+    device: "{{ beegfs_storage_disk }}"
+    number: 1
+    state: present
+    part_type: primary
+  when:
+    - (beegfs_role_mgmtd | default(false) | bool or beegfs_role_meta | default(false) | bool or beegfs_role_storage | default(false) | bool)
+    - beegfs_disk_stat is not failed
+    - beegfs_disk_stat.stat.exists
+    - beegfs_partition_stat is not defined or not (beegfs_partition_stat.stat.exists | default(false))
+    - not (beegfs_disk_has_partitions | default(false) | bool)
+
+- name: Get first partition of storage disk (lsblk)
+  ansible.builtin.shell: |
+    disk="{{ beegfs_storage_disk }}"
+    if [ -b "${disk}1" ]; then
+      echo "${disk}1"
+    elif [ -b "${disk}p1" ]; then
+      echo "${disk}p1"
+    else
+      p=$(lsblk -n -o NAME "$disk" 2>/dev/null | tail -n +2 | head -1)
+      if [ -n "$p" ]; then echo "/dev/$p"; else echo "${disk}1"; fi
+    fi
+  register: beegfs_partition_device
+  changed_when: false
+  when: beegfs_disk_stat is not failed and beegfs_disk_stat.stat.exists | default(false)
+
+- name: Set storage partition device name
+  ansible.builtin.set_fact:
+    beegfs_storage_partition: "{{ (beegfs_partition_device.stdout | trim) if (beegfs_partition_device.stdout | trim | length > 0) else (beegfs_storage_disk + ('p1' if 'nvme' in beegfs_storage_disk else '1')) }}"
+  when: beegfs_disk_stat is not failed and beegfs_disk_stat.stat.exists | default(false)
+
+- name: Check storage partition device exists
+  ansible.builtin.stat:
+    path: "{{ beegfs_storage_partition }}"
+  register: beegfs_partition_stat_exists
+  failed_when: false
+  when: beegfs_disk_stat is not failed and beegfs_disk_stat.stat.exists | default(false) and beegfs_storage_partition is defined
+
+- name: Create XFS filesystem on BeeGFS storage partition
+  ansible.builtin.filesystem:
+    fstype: xfs
+    dev: "{{ beegfs_storage_partition | default(beegfs_storage_disk) }}"
+  when:
+    - beegfs_disk_stat is not failed
+    - beegfs_disk_stat.stat.exists | default(false)
+    - beegfs_partition_stat_exists is defined
+    - beegfs_partition_stat_exists.stat.exists | default(false)
+
+- name: Ensure base data directory exists for BeeGFS
+  ansible.builtin.file:
+    path: /data
+    state: directory
+    mode: "0755"
+  when: beegfs_role_mgmtd | default(false) | bool or beegfs_role_meta | default(false) | bool or beegfs_role_storage | default(false) | bool
+
+- name: Mount BeeGFS storage partition at /data
+  ansible.builtin.mount:
+    path: /data
+    src: "{{ beegfs_storage_partition | default(beegfs_storage_disk) }}"
+    fstype: xfs
+    state: mounted
+    opts: defaults
+  when:
+    - beegfs_disk_stat is not failed
+    - beegfs_disk_stat.stat.exists | default(false)
+    - beegfs_partition_stat_exists is defined
+    - beegfs_partition_stat_exists.stat.exists | default(false)
+
+- name: Ensure BeeGFS storage directory exists
+  ansible.builtin.file:
+    path: "{{ beegfs_storage_dir }}"
+    state: directory
+    mode: "0755"
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Ensure BeeGFS meta directory exists
+  ansible.builtin.file:
+    path: "{{ beegfs_meta_dir }}"
+    state: directory
+    mode: "0755"
+  when: beegfs_role_meta | default(false) | bool
+
+- name: Ensure BeeGFS mgmtd directory exists
+  ansible.builtin.file:
+    path: "{{ beegfs_mgmtd_dir }}"
+    state: directory
+    mode: "0755"
+  when: beegfs_role_mgmtd | default(false) | bool

@@ -1,0 +1,28 @@
+---
+# Add BeeGFS APT repository (GPG key + source list)
+- name: Create /etc/apt/trusted.gpg.d for BeeGFS key
+  ansible.builtin.file:
+    path: /etc/apt/trusted.gpg.d
+    state: directory
+    mode: "0755"
+
+- name: Download BeeGFS GPG key
+  ansible.builtin.get_url:
+    url: "{{ beegfs_gpg_key_url }}"
+    dest: /etc/apt/trusted.gpg.d/beegfs.asc
+    mode: "0644"
+    force: true
+  register: beegfs_gpg_downloaded
+
+- name: Add BeeGFS APT repository
+  ansible.builtin.template:
+    src: beegfs-apt.list.j2
+    dest: /etc/apt/sources.list.d/beegfs.list
+    mode: "0644"
+  register: beegfs_repo_configured
+
+- name: Update apt cache (BeeGFS repo)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: beegfs_gpg_downloaded.changed or beegfs_repo_configured.changed

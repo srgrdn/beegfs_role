@@ -1,0 +1,77 @@
+---
+# Configure BeeGFS client and mount point
+- name: Run beegfs-setup-client (idempotent)
+  ansible.builtin.command:
+    cmd: /opt/beegfs/sbin/beegfs-setup-client -m {{ beegfs_mgmt_host }}
+  register: beegfs_client_setup
+  changed_when: beegfs_client_setup.rc == 0 and "already configured" not in (beegfs_client_setup.stderr | default(''))
+  when: beegfs_role_client | default(false) | bool
+
+- name: Remove [general] section from beegfs-client.conf (BeeGFS 8 flat config)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_client_config }}"
+    regexp: "^\\[general\\]\\s*$"
+    state: absent
+  when: beegfs_role_client | default(false) | bool
+
+- name: Set connAuthFile in beegfs-client.conf
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_client_config }}"
+    regexp: "^connAuthFile\\s*="
+    line: "connAuthFile = {{ beegfs_auth_file }}"
+    firstmatch: true
+  notify: Restart beegfs-client
+  when: beegfs_role_client | default(false) | bool
+
+- name: Disable connDisableAuthentication in beegfs-client.conf (setup script sets it to true by default)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_client_config }}"
+    regexp: "^connDisableAuthentication\\s*="
+    line: "connDisableAuthentication = false"
+    firstmatch: true
+  notify: Restart beegfs-client
+  when: beegfs_role_client | default(false) | bool
+
+- name: Disable mount sanity check for nodes that run servers (allow mount when servers on same host)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_client_config }}"
+    regexp: "^sysMountSanityCheckMS\\s*="
+    line: "sysMountSanityCheckMS = 0"
+    firstmatch: true
+  when: beegfs_role_client | default(false) | bool
+
+- name: Set client connection retry timeout (avoid mount Operation canceled)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_client_config }}"
+    regexp: "^connCommRetrySecs\\s*="
+    line: "connCommRetrySecs = 120"
+    firstmatch: true
+  notify: Restart beegfs-client
+  when: beegfs_role_client | default(false) | bool
+
+- name: Configure BeeGFS mount point in beegfs-mounts.conf
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_mounts_config }}"
+    line: "{{ beegfs_mount_point }} {{ beegfs_client_config }}"
+    regexp: "^{{ beegfs_mount_point | regex_escape }}\\s+"
+    firstmatch: true
+  notify: Restart beegfs-client
+  when: beegfs_role_client | default(false) | bool
+
+- name: Prepare BeeGFS mount point (umount if mounted, remove if file, ensure empty directory)
+  ansible.builtin.shell: |
+    mp="{{ beegfs_mount_point }}"
+    grep -q " $mp beegfs " /proc/mounts && umount -l "$mp" 2>/dev/null || true
+    if [ -e "$mp" ] && [ ! -d "$mp" ]; then
+      rm -f "$mp" 2>/dev/null || true
+    fi
+    if [ -d "$mp" ]; then
+      chmod 0755 "$mp" 2>/dev/null || true
+      exit 0
+    fi
+    mkdir -p "$mp" && chmod 0755 "$mp" || true
+  args:
+    executable: /bin/bash
+  changed_when: false
+  failed_when: false
+  when: beegfs_role_client | default(false) | bool

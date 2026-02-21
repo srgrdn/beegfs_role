@@ -1,0 +1,32 @@
+---
+# Install BeeGFS packages based on node roles
+- name: Install BeeGFS management daemon packages
+  ansible.builtin.apt:
+    name: "{{ beegfs_packages_mgmtd }}"
+    state: present
+  when: beegfs_role_mgmtd | default(false) | bool
+
+- name: Install BeeGFS metadata server packages
+  ansible.builtin.apt:
+    name: "{{ beegfs_packages_meta }}"
+    state: present
+  when: beegfs_role_meta | default(false) | bool
+
+- name: Install BeeGFS storage server packages
+  ansible.builtin.apt:
+    name: "{{ beegfs_packages_storage }}"
+    state: present
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Install BeeGFS client packages
+  ansible.builtin.apt:
+    name: "{{ beegfs_packages_client }}"
+    state: present
+  when: beegfs_role_client | default(false) | bool
+
+- name: Install BeeGFS client extra tools (optional; may be absent in some repo variants)
+  ansible.builtin.apt:
+    name: "{{ beegfs_packages_client_extras }}"
+    state: present
+  ignore_errors: true
+  when: beegfs_role_client | default(false) | bool

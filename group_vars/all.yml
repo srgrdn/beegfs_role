@@ -1,0 +1,9 @@
+---
+# BeeGFS role flags (derived from group membership; override in host_vars if needed)
+ansible_user: admin
+ansible_python_interpreter: /usr/bin/python3
+
+beegfs_role_mgmtd: "{{ inventory_hostname in groups['mgmtd'] }}"
+beegfs_role_meta: "{{ inventory_hostname in groups['meta'] }}"
+beegfs_role_storage: "{{ inventory_hostname in groups['storage'] }}"
+beegfs_role_client: "{{ inventory_hostname in groups['clients'] }}"

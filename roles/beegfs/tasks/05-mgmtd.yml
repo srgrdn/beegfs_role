@@ -1,0 +1,16 @@
+---
+# Deploy mgmtd config and initialize management service (once)
+- name: Deploy BeeGFS mgmtd config (TOML) with TLS disabled and auth file
+  ansible.builtin.template:
+    src: beegfs-mgmtd.toml.j2
+    dest: "{{ beegfs_mgmtd_config }}"
+    mode: "0644"
+  notify: Restart beegfs-mgmtd
+  when: beegfs_role_mgmtd | default(false) | bool
+
+- name: Initialize BeeGFS management daemon database (idempotent)
+  ansible.builtin.command:
+    cmd: /opt/beegfs/sbin/beegfs-mgmtd --init
+  args:
+    creates: "{{ beegfs_mgmtd_dir }}/mgmtd.db"
+  when: beegfs_role_mgmtd | default(false) | bool

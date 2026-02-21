@@ -1,0 +1,24 @@
+---
+# BeeGFS package sets per role
+beegfs_packages_mgmtd:
+  - beegfs-mgmtd
+
+beegfs_packages_meta:
+  - beegfs-meta
+
+beegfs_packages_storage:
+  - beegfs-storage
+
+beegfs_packages_client:
+  - beegfs-client
+
+beegfs_packages_client_extras:
+  - beegfs-tools
+  - beegfs-utils
+
+# Config file paths
+beegfs_mgmtd_config: "/etc/beegfs/beegfs-mgmtd.toml"
+beegfs_meta_config: "/etc/beegfs/beegfs-meta.conf"
+beegfs_storage_config: "/etc/beegfs/beegfs-storage.conf"
+beegfs_client_config: "/etc/beegfs/beegfs-client.conf"
+beegfs_mounts_config: "/etc/beegfs/beegfs-mounts.conf"

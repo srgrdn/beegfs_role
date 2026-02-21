@@ -1,0 +1,26 @@
+---
+# Handlers for BeeGFS services (restart on config change)
+
+- name: Restart beegfs-mgmtd
+  ansible.builtin.systemd:
+    name: beegfs-mgmtd
+    state: restarted
+    daemon_reload: true
+
+- name: Restart beegfs-meta
+  ansible.builtin.systemd:
+    name: beegfs-meta
+    state: restarted
+    daemon_reload: true
+
+- name: Restart beegfs-storage
+  ansible.builtin.systemd:
+    name: beegfs-storage
+    state: restarted
+    daemon_reload: true
+
+- name: Restart beegfs-client
+  ansible.builtin.systemd:
+    name: beegfs-client
+    state: restarted
+    daemon_reload: true

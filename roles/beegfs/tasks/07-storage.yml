@@ -1,0 +1,102 @@
+---
+# Configure storage service with beegfs-setup-storage and set connAuthFile
+# Storage service ID and target ID derived from inventory (optional; defaults applied by setup script)
+
+- name: Wipe and recreate storage target directory (for UUID mismatch / fresh init)
+  ansible.builtin.file:
+    path: "{{ beegfs_storage_dir }}"
+    state: absent
+  when:
+    - beegfs_role_storage | default(false) | bool
+    - beegfs_storage_force_empty_init | default(false) | bool
+
+- name: Remove storeStorageDirectory line from config after wipe (so setup-storage re-runs and clears UUID)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_storage_config }}"
+    regexp: "^storeStorageDirectory\\s*="
+    state: absent
+  when:
+    - beegfs_role_storage | default(false) | bool
+    - beegfs_storage_force_empty_init | default(false) | bool
+
+- name: Ensure storage config file exists (create empty so setup-storage can update it)
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ beegfs_storage_config }}"
+    force: false
+    mode: "0644"
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Ensure BeeGFS storage directory exists after optional wipe
+  ansible.builtin.file:
+    path: "{{ beegfs_storage_dir }}"
+    state: directory
+    mode: "0755"
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Check if storage config exists and contains our path
+  ansible.builtin.shell: "grep -qF '{{ beegfs_storage_dir }}' '{{ beegfs_storage_config }}' 2>/dev/null"
+  register: beegfs_storage_config_has_path
+  failed_when: false
+  changed_when: false
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Run beegfs-setup-storage (idempotent; -f allows re-init when config was reset)
+  ansible.builtin.command:
+    cmd: /opt/beegfs/sbin/beegfs-setup-storage -p {{ beegfs_storage_dir }} -m {{ beegfs_mgmt_host }} -f
+  when:
+    - beegfs_role_storage | default(false) | bool
+    - beegfs_storage_config_has_path is undefined or (beegfs_storage_config_has_path.rc != 0)
+
+- name: Set connAuthFile in beegfs-storage.conf
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_storage_config }}"
+    regexp: "^connAuthFile\\s*="
+    line: "connAuthFile = {{ beegfs_auth_file }}"
+    firstmatch: true
+  notify: Restart beegfs-storage
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Disable connDisableAuthentication in beegfs-storage.conf (setup script sets it to true by default)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_storage_config }}"
+    regexp: "^connDisableAuthentication\\s*="
+    line: "connDisableAuthentication = false"
+    firstmatch: true
+  notify: Restart beegfs-storage
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Allow storage target directory first-run initialization in beegfs-storage.conf
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_storage_config }}"
+    regexp: "^storeAllowFirstRunInit\\s*="
+    line: "storeAllowFirstRunInit = true"
+    firstmatch: true
+  notify: Restart beegfs-storage
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Remove [general] line from beegfs-storage.conf (BeeGFS 8 uses flat config)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_storage_config }}"
+    regexp: "^\\[general\\]\\s*$"
+    state: absent
+  notify: Restart beegfs-storage
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Ensure storeStorageDirectory is set in beegfs-storage.conf
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_storage_config }}"
+    regexp: "^storeStorageDirectory\\s*="
+    line: "storeStorageDirectory = {{ beegfs_storage_dir }}"
+    firstmatch: true
+  notify: Restart beegfs-storage
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Ensure sysMgmtdHost is set in beegfs-storage.conf
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_storage_config }}"
+    regexp: "^sysMgmtdHost\\s*="
+    line: "sysMgmtdHost = {{ beegfs_mgmt_host }}"
+    firstmatch: true
+  notify: Restart beegfs-storage
+  when: beegfs_role_storage | default(false) | bool

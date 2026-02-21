@@ -1,0 +1,116 @@
+---
+# BeeGFS deployment verification (smoke test)
+# Run after playbook.yml to confirm services, mount, and read/write work.
+# Usage: ansible-playbook -i inventory.ini playbook-verify.yml
+
+- name: Verify BeeGFS deployment
+  hosts: all
+  become: true
+  vars:
+    beegfs_mount_point: "/mnt/beegfs"
+    beegfs_test_file: "{{ beegfs_mount_point }}/.beegfs_verify"
+
+  tasks:
+    - name: Check BeeGFS mgmtd service is active (mgmtd nodes)
+      ansible.builtin.command: systemctl is-active beegfs-mgmtd
+      register: check_mgmtd
+      changed_when: false
+      failed_when: false
+      when: inventory_hostname in groups['mgmtd']
+
+    - name: Assert mgmtd is running
+      ansible.builtin.assert:
+        that: check_mgmtd is skipped or (check_mgmtd.stdout == 'active')
+        fail_msg: "beegfs-mgmtd is not active on {{ inventory_hostname }}"
+      when: inventory_hostname in groups['mgmtd']
+
+    - name: Check BeeGFS meta service is active (meta nodes)
+      ansible.builtin.command: systemctl is-active beegfs-meta
+      register: check_meta
+      changed_when: false
+      failed_when: false
+      when: inventory_hostname in groups['meta']
+
+    - name: Assert meta is running
+      ansible.builtin.assert:
+        that: check_meta is skipped or (check_meta.stdout == 'active')
+        fail_msg: "beegfs-meta is not active on {{ inventory_hostname }}"
+      when: inventory_hostname in groups['meta']
+
+    - name: Check BeeGFS storage service is active (storage nodes)
+      ansible.builtin.command: systemctl is-active beegfs-storage
+      register: check_storage
+      changed_when: false
+      failed_when: false
+      when: inventory_hostname in groups['storage']
+
+    - name: Assert storage is running
+      ansible.builtin.assert:
+        that: check_storage is skipped or (check_storage.stdout == 'active')
+        fail_msg: "beegfs-storage is not active on {{ inventory_hostname }}"
+      when: inventory_hostname in groups['storage']
+
+    - name: Check BeeGFS client service is active (client nodes)
+      ansible.builtin.command: systemctl is-active beegfs-client
+      register: check_client
+      changed_when: false
+      failed_when: false
+      when: inventory_hostname in groups['clients']
+
+    - name: Assert client is running
+      ansible.builtin.assert:
+        that: check_client is skipped or (check_client.stdout == 'active')
+        fail_msg: "beegfs-client is not active on {{ inventory_hostname }}"
+      when: inventory_hostname in groups['clients']
+
+    - name: Check BeeGFS mount point is mounted (clients, via /proc/mounts)
+      ansible.builtin.shell: "grep -q ' {{ beegfs_mount_point }} beegfs ' /proc/mounts"
+      register: check_mount
+      failed_when: false
+      changed_when: false
+      when: inventory_hostname in groups['clients']
+      become: true
+
+    - name: Debug mountpoint check
+      ansible.builtin.debug:
+        msg: "{{ beegfs_mount_point }} {{ 'IS' if check_mount.rc == 0 else 'is NOT' }} mounted on {{ inventory_hostname }}"
+      when: inventory_hostname in groups['clients']
+
+    - name: Assert BeeGFS is mounted on clients
+      ansible.builtin.assert:
+        that: check_mount is skipped or check_mount.rc == 0
+        fail_msg: "{{ beegfs_mount_point }} is not mounted on {{ inventory_hostname }}"
+      when: inventory_hostname in groups['clients']
+
+    - name: Create test file on BeeGFS (first client only)
+      ansible.builtin.copy:
+        content: "BeeGFS verify {{ ansible_date_time.iso8601 }}\n"
+        dest: "{{ beegfs_test_file }}"
+      run_once: true
+      delegate_to: "{{ groups['clients'][0] }}"
+      when: groups['clients'] | length > 0
+
+    - name: Verify test file exists on all clients
+      ansible.builtin.stat:
+        path: "{{ beegfs_test_file }}"
+      register: test_file_stat
+      when: inventory_hostname in groups['clients']
+
+    - name: Assert test file visible on clients
+      ansible.builtin.assert:
+        that: test_file_stat is skipped or test_file_stat.stat.exists
+        fail_msg: "Test file {{ beegfs_test_file }} not visible on {{ inventory_hostname }}"
+      when: inventory_hostname in groups['clients']
+
+    - name: Remove test file from BeeGFS
+      ansible.builtin.file:
+        path: "{{ beegfs_test_file }}"
+        state: absent
+      run_once: true
+      delegate_to: "{{ groups['clients'][0] }}"
+      when: groups['clients'] | length > 0
+
+    - name: Verification summary
+      ansible.builtin.debug:
+        msg: "BeeGFS verification passed (services + mount + read/write OK)"
+      run_once: true

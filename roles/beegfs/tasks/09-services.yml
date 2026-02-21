@@ -1,0 +1,103 @@
+---
+# Start and enable BeeGFS services in order: mgmtd → meta → storage → client
+- name: Enable and start beegfs-mgmtd
+  ansible.builtin.systemd:
+    name: beegfs-mgmtd
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: beegfs_role_mgmtd | default(false) | bool
+
+- name: Wait for BeeGFS mgmtd to accept connections
+  ansible.builtin.wait_for:
+    host: "{{ beegfs_mgmt_host }}"
+    port: "{{ beegfs_mgmtd_port | default(8008) }}"
+    state: started
+    delay: 2
+    timeout: 60
+  run_once: true
+  when: groups['mgmtd'] is defined and groups['mgmtd'] | length > 0
+
+- name: Enable and start beegfs-meta
+  ansible.builtin.systemd:
+    name: beegfs-meta
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: beegfs_role_meta | default(false) | bool
+
+- name: Enable and start beegfs-storage
+  ansible.builtin.systemd:
+    name: beegfs-storage
+    state: started
+    enabled: true
+    daemon_reload: true
+  register: beegfs_storage_started
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Wait for beegfs-storage to settle after start
+  ansible.builtin.pause:
+    seconds: 3
+    prompt: ""
+  when:
+    - beegfs_role_storage | default(false) | bool
+    - beegfs_storage_started is changed
+
+- name: Check beegfs-storage is active
+  ansible.builtin.command: systemctl is-active beegfs-storage
+  register: beegfs_storage_active_check
+  changed_when: false
+  failed_when: false
+  when: beegfs_role_storage | default(false) | bool
+
+- name: Show beegfs-storage journal when not active (diagnostics)
+  ansible.builtin.shell: journalctl -u beegfs-storage -n 30 --no-pager
+  register: beegfs_storage_journal
+  changed_when: false
+  when:
+    - beegfs_role_storage | default(false) | bool
+    - beegfs_storage_active_check is defined
+    - beegfs_storage_active_check.stdout != 'active'
+
+- name: Fail with storage journal when beegfs-storage is not active
+  ansible.builtin.fail:
+    msg: "beegfs-storage is not active on {{ inventory_hostname }}. Last log lines:\n{{ beegfs_storage_journal.stdout | default('(no output)') }}"
+  when:
+    - beegfs_role_storage | default(false) | bool
+    - beegfs_storage_active_check is defined
+    - beegfs_storage_active_check.stdout != 'active'
+
+- name: Enable and start beegfs-client (mounts at beegfs_mount_point)
+  ansible.builtin.systemd:
+    name: beegfs-client
+    state: started
+    enabled: true
+    daemon_reload: true
+  register: beegfs_client_started
+  when: beegfs_role_client | default(false) | bool
+
+- name: Wait for client to attempt mount
+  ansible.builtin.pause:
+    seconds: 5
+    prompt: ""
+  when:
+    - beegfs_role_client | default(false) | bool
+    - beegfs_client_started is changed
+
+- name: Ensure BeeGFS is mounted (explicit mount if service did not mount)
+  ansible.builtin.shell: |
+    grep -q ' {{ beegfs_mount_point }} beegfs ' /proc/mounts && exit 0
+    mount -t beegfs beegfs_nodev "{{ beegfs_mount_point }}" -o "cfgFile={{ beegfs_client_config }},_netdev"
+  args:
+    executable: /bin/bash
+  register: beegfs_explicit_mount
+  failed_when: false
+  when: beegfs_role_client | default(false) | bool
+
+- name: Show mount failure if BeeGFS explicit mount failed
+  ansible.builtin.debug:
+    msg: "BeeGFS mount failed (rc={{ beegfs_explicit_mount.rc }}): {{ beegfs_explicit_mount.stderr | default(beegfs_explicit_mount.stdout) | default('(no output)') }}"
+  when:
+    - beegfs_role_client | default(false) | bool
+    - beegfs_explicit_mount is defined
+    - beegfs_explicit_mount.rc != 0

@@ -1,0 +1,6 @@
+---
+- name: Deploy BeeGFS 8.2
+  hosts: all
+  become: true
+  roles:
+    - beegfs

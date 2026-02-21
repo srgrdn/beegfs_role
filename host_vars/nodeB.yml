@@ -1,0 +1,4 @@
+---
+# One-time: wipe storage target dir on nodeB to fix UUID mismatch (e.g. after /data was on different FS).
+# Set to false after first successful deploy so we don't wipe on every run.
+beegfs_storage_force_empty_init: false

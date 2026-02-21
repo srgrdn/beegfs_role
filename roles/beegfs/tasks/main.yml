@@ -1,0 +1,28 @@
+---
+# BeeGFS 8.2 role - main task list (order matters for first run)
+- name: Include repository setup
+  ansible.builtin.include_tasks: 01-repo.yml
+
+- name: Include package installation
+  ansible.builtin.include_tasks: 02-packages.yml
+
+- name: Include storage disk (XFS format and mount)
+  ansible.builtin.include_tasks: 03-storage-disk.yml
+
+- name: Include auth file generation and distribution
+  ansible.builtin.include_tasks: 04-auth.yml
+
+- name: Include mgmtd config and init
+  ansible.builtin.include_tasks: 05-mgmtd.yml
+
+- name: Include meta setup and connAuthFile
+  ansible.builtin.include_tasks: 06-meta.yml
+
+- name: Include storage setup and connAuthFile
+  ansible.builtin.include_tasks: 07-storage.yml
+
+- name: Include client setup, connAuthFile, mount point
+  ansible.builtin.include_tasks: 08-client.yml
+
+- name: Include services start and enable
+  ansible.builtin.include_tasks: 09-services.yml

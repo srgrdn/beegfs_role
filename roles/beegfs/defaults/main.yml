@@ -1,0 +1,26 @@
+---
+# BeeGFS 8.2 Ansible Role - Default Variables
+
+beegfs_version: "8.2"
+beegfs_mgmt_host: "192.168.0.100"
+beegfs_mgmtd_port: 8008
+beegfs_storage_dir: "/data/beegfs_storage"
+beegfs_meta_dir: "/data/beegfs_meta"
+beegfs_mgmtd_dir: "/data/beegfs_mgmtd"
+beegfs_mount_point: "/mnt/beegfs"
+beegfs_storage_disk: "/dev/sdb"
+beegfs_auth_file: "/etc/beegfs/connauthfile"
+
+# Repository: base URL and APT codename (noble = Ubuntu 24.04; override if using e.g. jammy, bookworm)
+beegfs_repo_base_url: "https://www.beegfs.io/release/beegfs_{{ beegfs_version }}"
+beegfs_gpg_key_url: "{{ beegfs_repo_base_url }}/gpg/GPG-KEY-beegfs"
+beegfs_apt_codename: "noble"
+
+# Set to true once to wipe and recreate storage target dir (fixes UUID mismatch after /data change)
+# beegfs_storage_force_empty_init: false
+
+# Node role flags (set via host_vars/group_vars)
+# beegfs_role_mgmtd: true
+# beegfs_role_meta: true
+# beegfs_role_storage: true
+# beegfs_role_client: true

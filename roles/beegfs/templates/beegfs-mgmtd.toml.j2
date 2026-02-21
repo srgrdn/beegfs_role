@@ -1,0 +1,11 @@
+# BeeGFS Management Daemon - Managed by Ansible
+# See: https://doc.beegfs.io/latest/advanced_topics/management_service.html
+# BeeGFS 8.x mgmtd expects top-level keys (no [general] section)
+
+db-file = "{{ beegfs_mgmtd_dir }}/mgmtd.db"
+log-level = "info"
+tls-disable = true
+auth-disable = false
+auth-file = "{{ beegfs_auth_file }}"
+# Allow new storage targets to register (required for first-time setup; can set true in production later)
+registration-disable = false

@@ -1,0 +1,40 @@
+---
+# Configure metadata service with beegfs-setup-meta and set connAuthFile
+- name: Check if meta config exists and contains our path
+  ansible.builtin.slurp:
+    src: "{{ beegfs_meta_config }}"
+  register: beegfs_meta_config_slurp
+  ignore_errors: true
+  when: beegfs_role_meta | default(false) | bool
+
+- name: Run beegfs-setup-meta (idempotent)
+  ansible.builtin.command:
+    cmd: /opt/beegfs/sbin/beegfs-setup-meta -p {{ beegfs_meta_dir }} -m {{ beegfs_mgmt_host }}
+  when:
+    - beegfs_role_meta | default(false) | bool
+    - beegfs_meta_config_slurp is failed or (beegfs_meta_dir not in (beegfs_meta_config_slurp.content | b64decode | default('')))
+
+- name: Remove [general] section from beegfs-meta.conf (BeeGFS 8 flat config)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_meta_config }}"
+    regexp: "^\\[general\\]\\s*$"
+    state: absent
+  when: beegfs_role_meta | default(false) | bool
+
+- name: Set connAuthFile in beegfs-meta.conf
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_meta_config }}"
+    regexp: "^connAuthFile\\s*="
+    line: "connAuthFile = {{ beegfs_auth_file }}"
+    firstmatch: true
+  notify: Restart beegfs-meta
+  when: beegfs_role_meta | default(false) | bool
+
+- name: Disable connDisableAuthentication in beegfs-meta.conf (setup script sets it to true by default)
+  ansible.builtin.lineinfile:
+    path: "{{ beegfs_meta_config }}"
+    regexp: "^connDisableAuthentication\\s*="
+    line: "connDisableAuthentication = false"
+    firstmatch: true
+  notify: Restart beegfs-meta
+  when: beegfs_role_meta | default(false) | bool
