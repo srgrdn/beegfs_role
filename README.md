@@ -11,9 +11,9 @@
 | 3 | `03-storage-disk.yml` | Для узлов с mgmtd/meta/storage: проверяет диск `beegfs_storage_disk`, при необходимости создаёт раздел и XFS, монтирует в `/data`, создаёт каталоги `beegfs_storage_dir`, `beegfs_meta_dir`, `beegfs_mgmtd_dir`. Если раздел уже есть или диск занят — разметку не трогает. |
 | 4 | `04-auth.yml` | Создаёт `connauthfile` на первом mgmtd-узле, забирает его на control node, копирует на остальные узлы (через контроллер, без SSH между узлами). |
 | 5 | `05-mgmtd.yml` | Выкладывает TOML-конфиг mgmtd, при первом запуске инициализирует БД (`beegfs-mgmtd --init`). |
-| 6 | `06-meta.yml` | Запускает `beegfs-setup-meta` при необходимости, прописывает connAuthFile в `beegfs-meta.conf`. |
-| 7 | `07-storage.yml` | При необходимости очищает storage-директорию и конфиг (по флагу `beegfs_storage_force_empty_init`), создаёт/обновляет конфиг storage, запускает `beegfs-setup-storage`, выставляет connAuthFile, storeAllowFirstRunInit, убирает `[general]`, задаёт storeStorageDirectory и sysMgmtdHost. |
-| 8 | `08-client.yml` | Запускает `beegfs-setup-client`, настраивает connAuthFile, sanity check, `beegfs-mounts.conf`, подготавливает точку монтирования `/mnt/beegfs`, задаёт connCommRetrySecs. |
+| 6 | `06-meta.yml` | Запускает `beegfs-setup-meta` при необходимости, убирает `[general]`, прописывает connAuthFile, отключает connDisableAuthentication (setup-скрипт выставляет его в `true` по умолчанию). |
+| 7 | `07-storage.yml` | При необходимости очищает storage-директорию и конфиг (по флагу `beegfs_storage_force_empty_init`), создаёт/обновляет конфиг storage, запускает `beegfs-setup-storage`, убирает `[general]`, выставляет connAuthFile, connDisableAuthentication=false, storeAllowFirstRunInit, storeStorageDirectory, sysMgmtdHost. |
+| 8 | `08-client.yml` | Запускает `beegfs-setup-client`, убирает `[general]`, настраивает connAuthFile, connDisableAuthentication=false, sanity check, connCommRetrySecs, `beegfs-mounts.conf`, подготавливает точку монтирования `/mnt/beegfs`. |
 | 9 | `09-services.yml` | Включает и запускает сервисы по порядку: mgmtd → ожидание порта mgmtd → meta → storage (с проверкой активности и диагностикой) → client; паузы выполняются только при первом старте сервиса (`changed`); затем явная попытка mount, если точка ещё не смонтирована. |
 
 Роли узлов задаются через **группы** в inventory: `mgmtd`, `meta`, `storage`, `clients`. Один хост может входить в несколько групп.
@@ -74,7 +74,7 @@
 
 - Конфиги `beegfs-meta.conf`, `beegfs-client.conf` и `beegfs-storage.conf` приводятся к плоскому формату BeeGFS 8 (секция `[general]` удаляется перед правкой параметров).
 - Подготовка `/mnt/beegfs`: umount при необходимости, создание каталога — задача идемпотентна (`changed_when: false`).
-- Явный `mount -t beegfs ...` после старта сервиса добавлен как запасной вариант; если сервис сам монтирует по `beegfs-mounts.conf`, повторный mount не выполняется (проверка `mountpoint -q` перед mount).
+- Явный `mount -t beegfs ...` после старта сервиса добавлен как запасной вариант; если сервис сам монтирует по `beegfs-mounts.conf`, повторный mount не выполняется (проверка через `/proc/mounts` перед mount — `mountpoint -q` с BeeGFS не работает).
 - Паузы после старта storage и client срабатывают **только при первом запуске** сервиса (когда задача `state: started` вернула `changed`); при повторных прогонах ожидания нет.
 
 ### 6. Идемпотентность
@@ -82,6 +82,17 @@
 - Репозиторий, пакеты, конфиги, сервисы — полностью идемпотентны (проверки, `creates`, `lineinfile`, `state: started`).
 - Рестарты сервисов происходят **только через handlers** при изменении конфига — не при каждом прогоне плейбука.
 - Не идемпотентны по замыслу: однократный wipe при `beegfs_storage_force_empty_init: true` и первая инициализация БД mgmtd (защищена `creates`).
+
+### 7. connDisableAuthentication (важно)
+
+Команды `beegfs-setup-meta`, `beegfs-setup-storage`, `beegfs-setup-client` автоматически выставляют `connDisableAuthentication=true` в конфигах. Это отключает отправку auth-токена, из-за чего mgmtd (с `auth-disable = false`) отклоняет все соединения с ошибкой `Stream is not authenticated`. Роль явно выставляет `connDisableAuthentication = false` во всех трёх конфигах после их инициализации.
+
+---
+
+## Безопасность
+
+- **`.beegfs_connauthfile_<mgmtd_host>`** — транзитный файл на control node, содержит общий секретный ключ кластера. Создаётся автоматически при `fetch` из mgmtd. Права `600` выставляются ролью автоматически. Файл добавлен в `.gitignore` — **не должен попадать в git**.
+- Если файл уже был добавлен в git-индекс: `git rm --cached .beegfs_connauthfile_*`
 
 ---
 
@@ -101,6 +112,26 @@ ansible-playbook -i inventory.ini playbook.yml
 ansible-playbook -i inventory.ini playbook-verify.yml
 ```
 
+Подробные сценарии ручной проверки и тестирования — в **[TESTING.md](TESTING.md)**.
+
+---
+
+## Выключение кластера
+
+Порядок остановки — обратный запуску: **client → storage → meta → mgmtd**, затем ВМ.
+
+```bash
+ansible all -i inventory.ini -b -m shell -a "
+  systemctl stop beegfs-client
+  systemctl stop beegfs-storage
+  systemctl stop beegfs-meta
+  systemctl stop beegfs-mgmtd
+"
+ansible all -i inventory.ini -b -m shell -a "shutdown -h now"
+```
+
+При следующем запуске ВМ все сервисы поднимутся автоматически (systemd `enabled`), `/mnt/beegfs` смонтируется сервисом beegfs-client.
+
 ---
 
 ## Кратко: требования к ВМ
@@ -113,4 +144,4 @@ ansible-playbook -i inventory.ini playbook-verify.yml
 | Inventory | Группы `mgmtd`, `meta`, `storage`, `clients`; у узлов указан `ansible_host`. |
 | Диск (для mgmtd/meta/storage) | Либо `beegfs_storage_disk` присутствует и при необходимости пустой/готов под раздел и `/data`, либо пути `beegfs_*_dir` заданы так, чтобы не зависеть от этого диска. |
 
-Логика установки BeeGFS в роли не нарушена; возможные доработки — явное разделение сценариев «с диском под /data» и «без отдельного диска», а также опциональное отключение явного mount в 09-services, если монтирование полностью выполняет сервис.
+Логика установки BeeGFS в роли соответствует рекомендациям BeeGFS 8.2, роль идемпотентна.
